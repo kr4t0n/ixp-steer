@@ -129,3 +129,26 @@ func TestScrape(t *testing.T) {
 		t.Fatal("HTTP 503 scraped")
 	}
 }
+
+func TestScrapeTooLarge(t *testing.T) {
+	body, err := os.ReadFile("testdata/metrics.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Parse(strings.NewReader(string(body[:len(body)-1]))); err != nil {
+		t.Fatalf("the fixture cut by one byte must still parse, or this test proves nothing: %v", err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write(body)
+	}))
+	defer srv.Close()
+	c := NewClient(srv.URL, time.Second)
+	c.maxBytes = int64(len(body))
+	if _, err := c.Scrape(context.Background()); err != nil {
+		t.Fatalf("a body of exactly the limit: %v", err)
+	}
+	c.maxBytes = int64(len(body) - 1)
+	if _, err := c.Scrape(context.Background()); err == nil || !strings.Contains(err.Error(), "larger than") {
+		t.Fatalf("a body one byte over the limit: %v", err)
+	}
+}

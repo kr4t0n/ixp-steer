@@ -185,12 +185,13 @@ func parseLabels(s string, dst map[string]string) (string, error) {
 const maxMetricsBytes = 32 << 20
 
 type Client struct {
-	url string
-	hc  *http.Client
+	url      string
+	hc       *http.Client
+	maxBytes int64
 }
 
 func NewClient(url string, timeout time.Duration) *Client {
-	return &Client{url: url, hc: &http.Client{Timeout: timeout}}
+	return &Client{url: url, hc: &http.Client{Timeout: timeout}, maxBytes: maxMetricsBytes}
 }
 
 func (c *Client) Scrape(ctx context.Context) (*Snapshot, error) {
@@ -206,5 +207,12 @@ func (c *Client) Scrape(ctx context.Context) (*Snapshot, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("metrics: HTTP %d", resp.StatusCode)
 	}
-	return Parse(io.LimitReader(resp.Body, maxMetricsBytes))
+	// One byte past the limit tells a cut body from a whole one: a cut
+	// would drop series silently, which reads as a server that is not UP.
+	body := &io.LimitedReader{R: resp.Body, N: c.maxBytes + 1}
+	snap, err := Parse(body)
+	if body.N == 0 {
+		return nil, fmt.Errorf("metrics: body larger than %d bytes", c.maxBytes)
+	}
+	return snap, err
 }

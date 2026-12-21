@@ -47,9 +47,12 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      # Every test runs against fakes on loopback or a Unix socket in a
-      # temporary directory. The real ICMP socket test skips where
-      # net.ipv4.ping_group_range leaves the runner's group out.
+      # The hosted runner leaves its group out of ping_group_range, which
+      # would skip the one test that opens a real ICMP socket (to loopback).
+      - name: Allow unprivileged ICMP sockets
+        run: sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
+      # Every other test runs against fakes on loopback or a Unix socket in a
+      # temporary directory.
       - run: go test -race -v ./...
 
   build:

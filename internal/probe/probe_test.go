@@ -158,11 +158,16 @@ func TestICMPLoopback(t *testing.T) {
 	}
 	lo := netip.MustParseAddr("127.0.0.1")
 	p := NewPinger(conn, []netip.Addr{lo}, 50*time.Millisecond, time.Second, 10*time.Second)
-	ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
-	defer cancel()
-	p.Run(ctx)
-	st := p.Stats(0, time.Now().Add(2*time.Second))
-	if st.Sent < 3 || st.Lost != 0 {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { p.Run(ctx); close(done) }()
+	time.Sleep(400 * time.Millisecond)
+	// Read while the socket is open: a request still in flight is pending,
+	// not lost, and loopback answers within the timeout.
+	st := p.Stats(0, time.Now())
+	cancel()
+	<-done
+	if st.Sent < 3 || st.Lost != 0 || st.P95 <= 0 {
 		t.Fatalf("loopback: %+v", st)
 	}
 }

@@ -27,7 +27,7 @@ type world struct {
 	status  atomic.Value // string: CurAddr of node-a
 	bUp     atomic.Bool
 	bytesA  atomic.Uint64
-	gate    sync.Mutex // held, it stalls every scrape
+	gate    atomic.Pointer[chan struct{}] // while set, every scrape waits for it to close
 	sock    string
 	metrics *httptest.Server
 }
@@ -51,8 +51,9 @@ func newWorld(t *testing.T) *world {
 	t.Cleanup(func() { ts.Close() })
 
 	w.metrics = httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		w.gate.Lock()
-		w.gate.Unlock()
+		if g := w.gate.Load(); g != nil {
+			<-*g
+		}
 		bState := "DOWN"
 		if w.bUp.Load() {
 			bState = "UP"
@@ -260,13 +261,11 @@ func TestNoSwapOnHeldScrape(t *testing.T) {
 	eventually(t, "node-a drained", func() bool { return ask(t, addr, "node-a") == "drain\n" })
 
 	// Every scrape from here on started before node-a's drain ends.
-	w.gate.Lock()
-	held := true
-	defer func() {
-		if held {
-			w.gate.Unlock()
-		}
-	}()
+	gate := make(chan struct{})
+	w.gate.Store(&gate)
+	var once sync.Once
+	open := func() { once.Do(func() { w.gate.Store(nil); close(gate) }) }
+	defer open()
 	writeOverride(t, cfg.Paths.Override, "drain node-b\n")
 	eventually(t, "node-a released", func() bool { return strings.HasPrefix(ask(t, addr, "node-a"), "ready ") })
 	released := time.Now()
@@ -277,8 +276,7 @@ func TestNoSwapOnHeldScrape(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 
-	w.gate.Unlock()
-	held = false
+	open()
 	eventually(t, "node-b drained once a newer scrape shows node-a UP", func() bool { return ask(t, addr, "node-b") == "drain\n" })
 	if got := ask(t, addr, "node-a"); !strings.HasPrefix(got, "ready ") {
 		t.Fatalf("node-a got %q while node-b drains", got)

@@ -1,0 +1,35 @@
+{
+  "Version": "1.0.0-test",
+  "BackendState": "Running",
+  "Self": {
+    "HostName": "front",
+    "TailscaleIPs": ["192.0.2.10", "2001:db8::10"]
+  },
+  "Peer": {
+    "nodekey:aaaa": {
+      "HostName": "node-a",
+      "TailscaleIPs": ["192.0.2.1", "2001:db8::1"],
+      "Addrs": ["198.51.100.10:41641", "203.0.113.50:41641"],
+      "CurAddr": "198.51.100.10:41641",
+      "Relay": "zz",
+      "Active": true,
+      "Online": true
+    },
+    "nodekey:bbbb": {
+      "HostName": "node-b",
+      "TailscaleIPs": ["192.0.2.2"],
+      "CurAddr": "203.0.113.60:30001",
+      "Relay": "zz",
+      "Active": true,
+      "Online": true
+    },
+    "nodekey:cccc": {
+      "HostName": "node-c",
+      "TailscaleIPs": ["192.0.2.3"],
+      "CurAddr": "",
+      "Relay": "zz",
+      "Active": false,
+      "Online": true
+    }
+  }
+}

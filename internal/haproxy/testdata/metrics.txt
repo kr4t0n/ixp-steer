@@ -1,0 +1,43 @@
+# HELP haproxy_process_start_time_seconds Start time in seconds.
+# TYPE haproxy_process_start_time_seconds gauge
+haproxy_process_start_time_seconds 1893456000
+# HELP haproxy_process_uptime_seconds How long ago this worker process was started (seconds).
+# TYPE haproxy_process_uptime_seconds gauge
+haproxy_process_uptime_seconds 86400
+# HELP haproxy_server_status Current status of the service, per state label value.
+# TYPE haproxy_server_status gauge
+haproxy_server_status{proxy="web",server="node-a",state="DOWN"} 0
+haproxy_server_status{proxy="web",server="node-a",state="UP"} 1
+haproxy_server_status{proxy="web",server="node-a",state="MAINT"} 0
+haproxy_server_status{proxy="web",server="node-a",state="DRAIN"} 0
+haproxy_server_status{proxy="web",server="node-a",state="NOLB"} 0
+haproxy_server_status{proxy="web",server="node-b",state="DOWN"} 0
+haproxy_server_status{proxy="web",server="node-b",state="UP"} 0
+haproxy_server_status{proxy="web",server="node-b",state="MAINT"} 0
+haproxy_server_status{proxy="web",server="node-b",state="DRAIN"} 1
+haproxy_server_status{proxy="web",server="node-b",state="NOLB"} 0
+haproxy_server_status{proxy="tls",server="node-a",state="DOWN"} 0
+haproxy_server_status{proxy="tls",server="node-a",state="UP"} 1
+haproxy_server_status{proxy="tls",server="node-a",state="MAINT"} 0
+haproxy_server_status{proxy="tls",server="node-a",state="DRAIN"} 0
+haproxy_server_status{proxy="tls",server="node-a",state="NOLB"} 0
+haproxy_server_status{proxy="tls",server="node-b",state="DOWN"} 1
+haproxy_server_status{proxy="tls",server="node-b",state="UP"} 0
+haproxy_server_status{proxy="tls",server="node-b",state="MAINT"} 0
+haproxy_server_status{proxy="tls",server="node-b",state="DRAIN"} 0
+haproxy_server_status{proxy="tls",server="node-b",state="NOLB"} 0
+# HELP haproxy_server_bytes_in_total Total number of request bytes since process started
+# TYPE haproxy_server_bytes_in_total counter
+haproxy_server_bytes_in_total{proxy="web",server="node-a"} 1000
+haproxy_server_bytes_in_total{proxy="web",server="node-b"} 0
+haproxy_server_bytes_in_total{proxy="tls",server="node-a"} 3000
+haproxy_server_bytes_in_total{proxy="tls",server="node-b"} 12
+# HELP haproxy_server_bytes_out_total Total number of response bytes since process started
+# TYPE haproxy_server_bytes_out_total counter
+haproxy_server_bytes_out_total{proxy="web",server="node-a"} 250000
+haproxy_server_bytes_out_total{proxy="web",server="node-b"} 0
+haproxy_server_bytes_out_total{proxy="tls",server="node-a"} 7000000000123
+haproxy_server_bytes_out_total{proxy="tls",server="node-b"} 34
+# HELP haproxy_backend_bytes_in_total Total number of request bytes since process started
+# TYPE haproxy_backend_bytes_in_total counter
+haproxy_backend_bytes_in_total{proxy="web"} 1000

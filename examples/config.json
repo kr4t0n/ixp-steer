@@ -1,0 +1,60 @@
+{
+  "listen": "127.0.0.1:9109",
+  "haproxy": {
+    "metrics_url": "http://127.0.0.1:8405/metrics?scope=global&scope=server",
+    "backends": ["web", "tls"],
+    "agent_inter": "3s"
+  },
+  "tailscale": {
+    "socket": "/var/run/tailscale/tailscaled.sock"
+  },
+  "paths": {
+    "state": "/var/lib/ixp-steer/usage.json",
+    "override": "/run/ixp-steer/override",
+    "textfile": "/var/lib/ixp-steer/metrics/ixp_steer.prom"
+  },
+  "intervals": {
+    "status": "2s",
+    "metrics": "5s",
+    "decide": "1s",
+    "textfile": "5s",
+    "state_flush": "60s",
+    "request_timeout": "2s"
+  },
+  "probe": {
+    "interval": "1s",
+    "timeout": "2s",
+    "window": "30s",
+    "min_samples": 10,
+    "max_loss_ratio": 0.03,
+    "max_p95_rtt": "100ms"
+  },
+  "steer": {
+    "off_fast_debounce": "10s",
+    "degraded_debounce": "30s",
+    "recovery_hold": "3m",
+    "stop_hold": "5s",
+    "min_weight_percent": 10
+  },
+  "billing": {
+    "soft_cap_ratio": 0.9,
+    "reset_day": 1,
+    "timezone": "UTC"
+  },
+  "nodes": [
+    {
+      "name": "node-a",
+      "address": "192.0.2.1",
+      "fast_endpoints": ["198.51.100.10:*"],
+      "monthly_cap_bytes": 2000000000000
+    },
+    {
+      "name": "node-b",
+      "address": "192.0.2.2",
+      "fast_endpoints": ["203.0.113.20:41641", "203.0.113.21:*"],
+      "monthly_cap_bytes": 500000000000,
+      "reset_day": 15,
+      "timezone": "Europe/Berlin"
+    }
+  ]
+}

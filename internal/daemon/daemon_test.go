@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -26,6 +27,7 @@ type world struct {
 	status  atomic.Value // string: CurAddr of node-a
 	bUp     atomic.Bool
 	bytesA  atomic.Uint64
+	gate    sync.Mutex // held, it stalls every scrape
 	sock    string
 	metrics *httptest.Server
 }
@@ -49,6 +51,8 @@ func newWorld(t *testing.T) *world {
 	t.Cleanup(func() { ts.Close() })
 
 	w.metrics = httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		w.gate.Lock()
+		w.gate.Unlock()
 		bState := "DOWN"
 		if w.bUp.Load() {
 			bState = "UP"
@@ -214,6 +218,70 @@ func TestDaemonEndToEnd(t *testing.T) {
 	if c, err := net.DialTimeout("tcp", addr, 200*time.Millisecond); err == nil {
 		c.Close()
 		t.Fatal("listener still open after exit")
+	}
+}
+
+func writeOverride(t *testing.T, path, body string) {
+	t.Helper()
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// One node's drain ending and another's starting must not leave both
+// drained: a scrape taken before node-a's reply turned ready can still show
+// node-a UP while HAProxy keeps it draining until its next agent check.
+func TestNoSwapOnHeldScrape(t *testing.T) {
+	w := newWorld(t)
+	cfg := testConfig(t, w) // agent_inter 100ms; a reading stays fresh for 540ms
+	writeOverride(t, cfg.Paths.Override, "drain node-a\n")
+
+	addrCh := make(chan string, 1)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- Run(ctx, cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), Options{
+			Version:    "test",
+			ListenICMP: func() (net.PacketConn, error) { return nil, errors.New("no icmp in tests") },
+			Ready:      func(a net.Addr) { addrCh <- a.String() },
+		})
+	}()
+	addr := <-addrCh
+	defer func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}()
+	eventually(t, "node-a drained", func() bool { return ask(t, addr, "node-a") == "drain\n" })
+
+	// Every scrape from here on started before node-a's drain ends.
+	w.gate.Lock()
+	held := true
+	defer func() {
+		if held {
+			w.gate.Unlock()
+		}
+	}()
+	writeOverride(t, cfg.Paths.Override, "drain node-b\n")
+	eventually(t, "node-a released", func() bool { return strings.HasPrefix(ask(t, addr, "node-a"), "ready ") })
+	released := time.Now()
+	for time.Since(released) < 250*time.Millisecond {
+		if got := ask(t, addr, "node-b"); got == "drain\n" {
+			t.Fatalf("node-b drained %s after node-a's release, with no scrape taken since", time.Since(released))
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	w.gate.Unlock()
+	held = false
+	eventually(t, "node-b drained once a newer scrape shows node-a UP", func() bool { return ask(t, addr, "node-b") == "drain\n" })
+	if got := ask(t, addr, "node-a"); !strings.HasPrefix(got, "ready ") {
+		t.Fatalf("node-a got %q while node-b drains", got)
 	}
 }
 

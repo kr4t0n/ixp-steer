@@ -47,7 +47,7 @@ Actions are pinned to commit SHAs with the tag in a comment. Bump the SHA and th
 
 ## Gotchas
 
-- **HAProxy keeps agent-set state.** A dead agent leaves a `drain` in place, and a `DRAIN` server takes nothing even when its peer is `DOWN`. Every change keeps three properties, each with tests in `internal/steer`, `internal/agent` and `internal/daemon`: a node drains only while another node that stays ready is `UP` on every backend; start-up answers `ready 100%`; the stop hold answers `ready 100%` for longer than `agent-inter`.
+- **HAProxy keeps agent-set state.** A dead agent leaves a `drain` in place, and a `DRAIN` server takes nothing even when its peer is `DOWN`. Every change keeps three properties, each with tests in `internal/steer`, `internal/agent` and `internal/daemon`: a node drains only while another node that stays ready is `UP` on every backend, in a scrape that started more than `haproxy.agent_inter` after that node's own drain last ended (HAProxy applies a reply only at the next agent check); start-up answers `ready 100%`; the stop hold answers `ready 100%` for longer than `haproxy.agent_inter`.
 - **Never send `0%`.** An agent weight of `0%` acts as a drain without the guard. `steer.min_weight_percent` is validated to `[1, 100]`.
 - **Replies need a line end.** HAProxy 3.0 ignores a reply with no CR or LF.
 - **Unknown inputs are not bad.** A failed or stale LocalAPI read or scrape, or a probe without enough samples, must never drain a node or keep one drained.

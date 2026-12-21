@@ -48,15 +48,16 @@ func (r *reading[T]) set(v T, at time.Time, err error) {
 	r.err = err
 }
 
-// fresh returns the last good value if it is younger than maxAge.
-func (r *reading[T]) fresh(now time.Time, maxAge time.Duration) (T, bool) {
+// fresh returns the last good value and when its request started, if that
+// is less than maxAge ago.
+func (r *reading[T]) fresh(now time.Time, maxAge time.Duration) (T, time.Time, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var zero T
 	if r.at.IsZero() || now.Sub(r.at) > maxAge {
-		return zero, false
+		return zero, time.Time{}, false
 	}
-	return r.v, true
+	return r.v, r.at, true
 }
 
 type daemon struct {
@@ -115,6 +116,7 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger, opts Options
 		RecoveryHold:     cfg.Steer.RecoveryHold.D(),
 		SoftCapRatio:     cfg.Billing.SoftCapRatio,
 		MinWeightPercent: cfg.Steer.MinWeightPercent,
+		AgentInter:       cfg.HAProxy.AgentInter.D(),
 	}, len(cfg.Nodes), start)
 	for _, dir := range []string{filepath.Dir(cfg.Paths.State), filepath.Dir(cfg.Paths.Textfile)} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -250,26 +252,29 @@ func (d *daemon) startProbe(ctx context.Context, wg *sync.WaitGroup) {
 
 func (d *daemon) pollStatus(ctx context.Context) {
 	c := tailscale.NewClient(d.cfg.Tailscale.Socket, d.cfg.Intervals.RequestTimeout.D())
+	start := time.Now()
 	st, err := c.Status(ctx)
 	if ctx.Err() != nil {
 		return
 	}
-	d.status.set(st, time.Now(), err)
+	d.status.set(st, start, err)
 }
 
 func (d *daemon) pollMetrics(ctx context.Context) {
 	c := haproxy.NewClient(d.cfg.HAProxy.MetricsURL, d.cfg.Intervals.RequestTimeout.D())
+	// The engine compares the scrape's time with releases, so it is the
+	// request's start: HAProxy's state can only be newer than that.
+	start := time.Now()
 	snap, err := c.Scrape(ctx)
 	if ctx.Err() != nil {
 		return
 	}
-	now := time.Now()
 	if err == nil {
 		d.ledMu.Lock()
-		d.ledger.Observe(now, snap)
+		d.ledger.Observe(start, snap)
 		d.ledMu.Unlock()
 	}
-	d.scrape.set(snap, now, err)
+	d.scrape.set(snap, start, err)
 }
 
 // maxAge is how old a reading may be before it counts as missing: two
@@ -280,8 +285,8 @@ func (d *daemon) maxAge(iv config.Duration) time.Duration {
 
 func (d *daemon) decide(now time.Time) {
 	cfg := d.cfg
-	st, statusOK := d.status.fresh(now, d.maxAge(cfg.Intervals.Status))
-	snap, scrapeOK := d.scrape.fresh(now, d.maxAge(cfg.Intervals.Metrics))
+	st, _, statusOK := d.status.fresh(now, d.maxAge(cfg.Intervals.Status))
+	snap, scrapedAt, scrapeOK := d.scrape.fresh(now, d.maxAge(cfg.Intervals.Metrics))
 	ov, err := steer.ReadOverride(cfg.Paths.Override, d.names)
 	overrideErr := err != nil
 	if overrideErr {
@@ -312,7 +317,7 @@ func (d *daemon) decide(now time.Time) {
 		}
 	}
 
-	dec := d.engine.Step(now, in)
+	dec := d.engine.Step(now, scrapedAt, in)
 	replies := make(map[string]string, len(dec))
 	for i := range dec {
 		replies[cfg.Nodes[i].Name] = dec[i].Reply()

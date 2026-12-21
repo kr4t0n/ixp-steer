@@ -26,6 +26,8 @@ A read that fails or is older than two intervals plus `intervals.request_timeout
 
 A drain is granted in order (override, then health, then soft cap, then node order) and only when **another node that stays ready is UP in HAProxy on every backend in `haproxy.backends`**. For a health or soft-cap drain that node must also be healthy, and for a soft-cap drain it must still be under its own soft cap. So the daemon never drains every node, releases a drain at the first decide tick after a scrape shows the only peer down, and never moves traffic for cost onto a node that is down, degraded or itself out of budget.
 
+HAProxy applies a reply only at the server's next agent check, so a scrape can still show a node `UP` and draining after its reply turned `ready`. A node counts as that peer only in a scrape that started more than `haproxy.agent_inter` after its own drain last ended (start-up counts as an end, since HAProxy may keep a drain from an earlier run). Without this, one node's drain ending and another's starting in the same tick would leave both drained until the next check.
+
 This guard exists because of two HAProxy behaviours (checked in HAProxy 3.0's `src/check.c`, `src/tcpcheck.c` and `include/haproxy/backend.h`):
 
 1. A failed or silent agent changes nothing, so a state the agent set stays after the agent dies.
@@ -34,7 +36,7 @@ This guard exists because of two HAProxy behaviours (checked in HAProxy 3.0's `s
 To cover the first, the daemon also:
 
 - **Fails open at start.** Until the longer of the two debounces has passed, every node gets `ready 100%` unless the override says otherwise.
-- **Releases on stop.** On `SIGTERM` or `SIGINT` every reply turns to `ready 100%` for `steer.stop_hold`, which must be longer than HAProxy's `agent-inter`, before the listener closes. Give the unit a `TimeoutStopSec` above it.
+- **Releases on stop.** On `SIGTERM` or `SIGINT` every reply turns to `ready 100%` for `steer.stop_hold`, which must be longer than `haproxy.agent_inter`, before the listener closes. Give the unit a `TimeoutStopSec` above it.
 - **Exports a heartbeat.** `ixp_steer_last_update_timestamp_seconds` lets an alert fire when the daemon stops writing. `systemctl reload haproxy` resets every server's agent-set state if the daemon cannot be brought back.
 
 ### Weights
@@ -70,7 +72,7 @@ An HAProxy server line using it, with documentation values:
 ```haproxy
 backend web
     balance leastconn
-    default-server weight 100 check inter 5s agent-check agent-addr 127.0.0.1 agent-port 9109 agent-inter 3s
+    default-server weight 100 check inter 5s agent-check agent-addr 127.0.0.1 agent-port 9109 agent-inter 2s
     server node-a 192.0.2.1:443 agent-send "node-a\n"
     server node-b 192.0.2.2:443 agent-send "node-b\n"
 ```
@@ -90,7 +92,7 @@ Required keys: `haproxy.backends`, and for each of at least two `nodes`: `name`,
 | `listen` | `127.0.0.1:9109` | Agent-check listener; must be a loopback address |
 | `haproxy.metrics_url` | `http://127.0.0.1:8405/metrics` | HAProxy's Prometheus endpoint; needs the `global` and `server` scopes |
 | `haproxy.backends` | required | Backends a node must be `UP` on to take another node's traffic |
-| `haproxy.agent_inter` | `3s` | HAProxy's `agent-inter`; `steer.stop_hold` must be longer |
+| `haproxy.agent_inter` | `3s` | The longest time from a reply change to HAProxy applying it: HAProxy's `agent-inter`, raised by `spread-checks` percent if set, plus a margin for the check itself (HAProxy schedules the next check when one ends). `steer.stop_hold` must be longer |
 | `tailscale.socket` | `/var/run/tailscale/tailscaled.sock` | tailscaled's LocalAPI socket |
 | `paths.state` | `/var/lib/ixp-steer/usage.json` | Usage state file |
 | `paths.override` | `/run/ixp-steer/override` | Override file; missing means no override |

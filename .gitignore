@@ -1,0 +1,5 @@
+# Output of a plain `go build ./cmd/ixp-steer`; scripts/build.sh writes where it is told.
+/ixp-steer
+*.test
+*.out
+.env

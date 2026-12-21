@@ -205,13 +205,15 @@ pre-commit install
 | Vulnerabilities | `go tool govulncheck ./...` |
 | Release build | `scripts/build.sh <version> <output-file>` |
 
-`scripts/build.sh` refuses a Go other than the one `go.mod` pins, and builds with `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 -trimpath -buildvcs=false -ldflags "-s -w -X main.version=<version>"`. The same Go and version string give the same bytes, which CI checks on every run by rebuilding from a `git archive` copy.
+`scripts/build.sh` refuses a Go other than the one `go.mod` pins, and builds with `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1 -trimpath -ldflags "-w -X main.version=<version>"`. The binary keeps its symbol table and Go's VCS stamp, so `go version -m ixp-steer-linux-amd64` prints the commit it was built from and whether the tree was modified. The same commit, Go and version string give the same bytes, which CI checks on every run by rebuilding from a `git clone` elsewhere. `scripts/check-build.sh <binary> <commit>` fails unless the binary is static, stamped with that commit and `vcs.modified=false`, and has a `.symtab` section; CI runs it on both builds.
 
 ## Releases
 
-Pushing a tag `vMAJOR.MINOR.PATCH` that points at a commit on `main` runs `.github/workflows/release.yml`. It tests, builds with `scripts/build.sh <tag>`, and creates a GitHub Release with two assets:
+Pushing a tag `vMAJOR.MINOR.PATCH` that points at a commit on `main` runs `.github/workflows/release.yml`. It tests, builds with `scripts/build.sh <tag>`, checks with `scripts/check-build.sh` that the binary is stamped with the tag's commit from a clean tree, and creates a GitHub Release with two assets:
 
 - `ixp-steer-linux-amd64`, the static binary;
 - `checksums.txt`, its `sha256sum` line.
 
-Nothing publishes on a pull request or a push to `main`. A published tag or asset is never moved or replaced; a fix is a new tag. To check a release, download both assets and run `sha256sum --check checksums.txt`, or rebuild the tag with the same Go and compare.
+`gh release create` makes the release a draft, uploads both assets, and only then publishes it, as GitHub recommends for [immutable releases](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases).
+
+Nothing publishes on a pull request or a push to `main`. A published tag or asset is never moved or replaced; a fix is a new tag. To check a release, download both assets and run `sha256sum --check checksums.txt`, read `go version -m` for its commit, or rebuild the tag from a clean clone with the same Go and compare.

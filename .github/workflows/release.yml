@@ -46,10 +46,16 @@ jobs:
           dist="$RUNNER_TEMP/dist"
           mkdir "$dist"
           scripts/build.sh "$TAG" "$dist/ixp-steer-linux-amd64"
+          go version -m "$dist/ixp-steer-linux-amd64"
+          scripts/check-build.sh "$dist/ixp-steer-linux-amd64" "$(git rev-parse "refs/tags/$TAG^{commit}")"
           (cd "$dist" && sha256sum ixp-steer-linux-amd64 > checksums.txt)
           cat "$dist/checksums.txt"
-      # gh refuses a release that already exists, so a published asset is
-      # never replaced.
+      # With assets and no --draft, gh release create refuses a tag that
+      # already has a published release, creates the release as a draft,
+      # uploads the assets, and only then publishes it, deleting the draft if
+      # an upload fails (cli/cli pkg/cmd/release/create/create.go). This job
+      # relies on that: no release is public without both assets, and none
+      # is replaced.
       - name: Publish the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}

@@ -66,18 +66,16 @@ jobs:
           go-version-file: go.mod
       - name: Build the release binary
         run: scripts/build.sh ci "$RUNNER_TEMP/ixp-steer-linux-amd64"
-      - name: The binary is static
+      - name: The binary is static, stamped with this commit and keeps its symbols
         run: |
-          if readelf -l "$RUNNER_TEMP/ixp-steer-linux-amd64" | grep -q INTERP; then
-            echo "::error::the binary asks for a dynamic loader"
-            exit 1
-          fi
-      - name: A build from a copy elsewhere is byte-identical
+          go version -m "$RUNNER_TEMP/ixp-steer-linux-amd64"
+          scripts/check-build.sh "$RUNNER_TEMP/ixp-steer-linux-amd64" "$GITHUB_SHA"
+      - name: A build from a clone elsewhere is byte-identical
         run: |
           copy="$RUNNER_TEMP/copy"
-          mkdir "$copy"
-          git archive HEAD | tar -x -C "$copy"
+          git clone --quiet "$GITHUB_WORKSPACE" "$copy"
           "$copy/scripts/build.sh" ci "$RUNNER_TEMP/rebuilt"
+          scripts/check-build.sh "$RUNNER_TEMP/rebuilt" "$GITHUB_SHA"
           sha256sum "$RUNNER_TEMP/ixp-steer-linux-amd64" "$RUNNER_TEMP/rebuilt"
           cmp "$RUNNER_TEMP/ixp-steer-linux-amd64" "$RUNNER_TEMP/rebuilt"
       - name: The binary runs and accepts the example config

@@ -17,6 +17,7 @@ How to build, test and change ixp-steer. What it does, its config and its gauges
 | `internal/textfile` | Gauge rendering for node_exporter's textfile collector |
 | `internal/daemon` | Wiring: pollers, the decide loop, gauges, start and stop |
 | `scripts/build.sh` | The one release build command, used by CI and the release workflow |
+| `scripts/check-build.sh` | Fails unless a built binary is static, stamped with the given commit from a clean tree, and keeps `.symtab` |
 
 The binary uses only the standard library. `go.mod`'s `require` lines exist only for the `tool` directives (staticcheck, govulncheck); `go list -deps -f '{{if not .Standard}}{{.ImportPath}}{{end}}' ./cmd/ixp-steer` lists only this module's packages.
 
@@ -30,18 +31,21 @@ go tool staticcheck ./...
 shellcheck scripts/*.sh
 go test -race ./...
 go tool govulncheck ./...
-scripts/build.sh dev "$(mktemp -d)/ixp-steer"
+out="$(mktemp -d)/ixp-steer"
+scripts/build.sh dev "$out"
+scripts/check-build.sh "$out" "$(git rev-parse HEAD)"   # fails on a tree with changes
 ```
 
 - Every test is offline: fakes on loopback TCP, on a Unix socket in `t.TempDir()`, or an in-memory `net.PacketConn` for the pinger. `TestICMPLoopback` opens a real ICMP socket and skips where `net.ipv4.ping_group_range` leaves the user's group out; read `go test -v` output to see whether it ran.
 - `internal/daemon`'s end-to-end test runs the whole daemon with intervals in milliseconds. Assertions on gauges poll, since the file is rewritten every tick.
 - `scripts/build.sh` exits if the local Go differs from `go.mod`'s `go` line, because the binary would then differ from the release.
+- The build keeps Go's VCS stamp and the symbol table: never add `-buildvcs=false` or `-s`. The stamp makes the bytes depend on the commit and on whether the tree is clean, so compare builds made from clean clones of one commit, never from an exported copy (`git archive` has no `.git`, so it builds unstamped).
 
 ## CI and releases
 
 `.github/workflows/ci.yml` runs on pushes to `main` and pull requests to it. Its jobs are `lint`, `test`, `build`, `vuln` and `secret-scan`. These names are, or will become, required checks on `main`: renaming one blocks every merge until the ruleset is updated, so a change that renames one says so in its pull request.
 
-`.github/workflows/release.yml` runs only on `v*` tag pushes. It checks the tag is `vMAJOR.MINOR.PATCH` on `main`, tests, builds `ixp-steer-linux-amd64` and `checksums.txt`, and creates the GitHub Release. Only this job has `contents: write`, and its checkout keeps no credentials. Consumers pin the binary's sha256, so a published tag or asset is never moved, deleted or replaced: a fix is a new tag.
+`.github/workflows/release.yml` runs only on `v*` tag pushes. It checks the tag is `vMAJOR.MINOR.PATCH` on `main`, tests, builds `ixp-steer-linux-amd64`, checks its stamp is the tag's commit, writes `checksums.txt`, and creates the GitHub Release with `gh release create`, which drafts, uploads both assets, then publishes (keep it that way: a release made by hand and published before its assets breaks that order). Only this job has `contents: write`, and its checkout keeps no credentials. Consumers pin the binary's sha256, so a published tag or asset is never moved, deleted or replaced: a fix is a new tag.
 
 Actions are pinned to commit SHAs with the tag in a comment. Bump the SHA and the comment together, and the gitleaks version and its archive's sha256 together.
 
